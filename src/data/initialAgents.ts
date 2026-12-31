@@ -1,19 +1,11 @@
-import type { AgentNode, ClaudeUsageSnapshot, NeuralLinkDef } from '../types/agent';
+import type { AgentNode, NeuralLinkDef, TokenUsage } from '../types/agent';
 
-export const DEFAULT_CLAUDE_USAGE: ClaudeUsageSnapshot = {
-  usedTokens: 48200,
-  budgetTokens: 200000,
-  remainingTokens: 151800,
-  remainingPct: 76,
-  requestsToday: 14,
-  inputTokens: 31400,
-  outputTokens: 16800,
-  estimatedCostUsd: 0.35,
-  model: 'claude-sonnet-4-20250514',
-  resetWindow: 'Resets daily 00:00 UTC',
-  source: 'estimated',
-  connected: false,
-  lastUpdated: new Date().toISOString(),
+/** Made-up data for demo mode. Nothing here is read from a real session. */
+export const DEMO_USAGE: TokenUsage = {
+  input: 31400,
+  output: 16800,
+  cacheRead: 0,
+  budget: 200000,
 };
 
 export const INITIAL_AGENTS: AgentNode[] = [

@@ -4,15 +4,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   AgentNode,
-  ClaudeUsageSnapshot,
   LeavesDensity,
   NeuralLinkDef,
   PulseRequest,
+  TokenUsage,
 } from '../types/agent';
 import {
   formatTokenCount,
   getConnectedAgentIds,
   STATUS_META,
+  summarizeUsage,
 } from '../utils/agentLogic';
 import { createSanctuaryTextures } from './textures';
 import { buildSanctuaryEnvironment } from './entities/environment';
@@ -27,7 +28,7 @@ import { groundHeightAt } from './terrain';
 interface SanctuaryCanvasProps {
   agents: AgentNode[];
   links: NeuralLinkDef[];
-  claudeUsage: ClaudeUsageSnapshot;
+  usage: TokenUsage;
   selectedAgentId: string | null;
   hoveredAgentId: string | null;
   neuralView: boolean;
@@ -64,7 +65,7 @@ function detectSoftwareGl(): boolean {
 export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
   agents,
   links,
-  claudeUsage,
+  usage,
   selectedAgentId,
   hoveredAgentId,
   neuralView,
@@ -74,6 +75,7 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
   onSelectAgent,
   onHoverAgent,
 }) => {
+  const tokens = summarizeUsage(usage);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const badgeRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -575,7 +577,7 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
           const meta = STATUS_META[agent.status];
           const isSelected = selectedAgentId === agent.id;
           const circumference = 2 * Math.PI * 7;
-          const dashOffset = circumference * (1 - agent.progress / 100);
+          const dashOffset = circumference * (1 - (agent.progress ?? 0) / 100);
           return (
             <button
               key={agent.id}
@@ -589,7 +591,7 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
               }}
               onMouseEnter={() => onHoverAgent(agent.id)}
               onMouseLeave={() => onHoverAgent(null)}
-              aria-label={`Focus agent ${agent.name}, ${meta.label}, ${agent.progress}% progress`}
+              aria-label={`Focus agent ${agent.name}, ${meta.label}${agent.progress === null ? '' : `, ${agent.progress}% progress`}`}
               style={{
                 position: 'absolute',
                 left: 0,
@@ -605,36 +607,27 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
             >
               {agent.isOrchestrator && (
                 <div className="w-full min-w-[146px] border-b border-white/10 pb-1 mb-0.5">
-                  <div className="flex items-center justify-between gap-2 text-[10px] mb-1">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
                     <span className="text-[#c9beb3] font-medium">
-                      Claude Usage Left
+                      {tokens.leftPct === null ? 'Tokens today' : 'Tokens left today'}
                     </span>
                     <span
-                      className={`font-mono tabular-nums font-medium ${
-                        claudeUsage.remainingPct <= 20
-                          ? 'text-[#f87171]'
-                          : claudeUsage.remainingPct <= 45
-                            ? 'text-[#fbbf24]'
-                            : 'text-[#86efac]'
-                      }`}
+                      className="font-mono tabular-nums font-medium"
+                      style={{ color: tokens.color }}
                     >
-                      {claudeUsage.remainingPct}% · {formatTokenCount(claudeUsage.remainingTokens)}
+                      {tokens.leftPct === null
+                        ? formatTokenCount(tokens.used)
+                        : `${tokens.leftPct}% · ${formatTokenCount(tokens.left ?? 0)}`}
                     </span>
                   </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/12">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${claudeUsage.remainingPct}%`,
-                        backgroundColor:
-                          claudeUsage.remainingPct <= 20
-                            ? '#ef4444'
-                            : claudeUsage.remainingPct <= 45
-                              ? '#f59e0b'
-                              : '#4ade80',
-                      }}
-                    />
-                  </div>
+                  {tokens.leftPct !== null && (
+                    <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/12">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${tokens.leftPct}%`, backgroundColor: tokens.color }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               <div className="flex items-center gap-2">
@@ -644,9 +637,16 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
                   style={{ backgroundColor: meta.color }}
                   aria-hidden="true"
                 />
-                <span className="text-[11px] font-medium tracking-wide text-[#f5efe8] whitespace-nowrap">
+                <span className="text-[11px] font-medium tracking-wide text-[#f5efe8] max-w-[180px] truncate">
                   {agent.name}
                 </span>
+                {agent.status === 'needs_review' && !agent.isOrchestrator && (
+                  <span className="text-[10px] font-semibold text-[#fbbf24] whitespace-nowrap">
+                    {meta.shortLabel}
+                  </span>
+                )}
+                {agent.progress !== null && (
+                  <>
                 {/* Tiny circular progress ring (%) */}
                 <span className="relative inline-flex items-center justify-center w-[18px] h-[18px] shrink-0">
                   <svg width="18" height="18" viewBox="0 0 18 18" className="-rotate-90">
@@ -674,6 +674,8 @@ export const SanctuaryCanvas: React.FC<SanctuaryCanvasProps> = ({
                 <span className="font-mono text-[10px] tabular-nums text-[#cfc7be] shrink-0">
                   {agent.progress}%
                 </span>
+                  </>
+                )}
               </div>
             </button>
           );

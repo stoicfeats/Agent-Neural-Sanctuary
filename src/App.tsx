@@ -1,55 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  DEFAULT_CLAUDE_USAGE,
-  INITIAL_AGENTS,
-  INITIAL_LINKS,
-} from './data/initialAgents';
+import { DEMO_USAGE } from './data/initialAgents';
 import type {
-  AgentNode,
   AgentStatus,
-  ClaudeUsageSnapshot,
   LeavesDensity,
-  NeuralLinkDef,
+  LiveAgent,
   PulseRequest,
-  SpawnAgentInput,
+  TokenUsage,
 } from './types/agent';
-import {
-  computeProgressFromSubtasks,
-  formatTimeStamp,
-  generateSimulatedReply,
-  pickSpawnPosition,
-  sanitizeBuildUrl,
-  slugifyAgentId,
-  STATUS_META,
-  stepSimulation,
-  summarizeStatuses,
-} from './utils/agentLogic';
+import { sanitizeBuildUrl, STATUS_META, summarizeStatuses } from './utils/agentLogic';
+import { HUB_ID, placeInTown } from './utils/town';
+import { useDemoAgents } from './hooks/useDemoAgents';
+import { useLiveAgents } from './hooks/useLiveAgents';
 import { SanctuaryCanvas } from './scene/SanctuaryCanvas';
 import { TopBar } from './components/TopBar';
 import { AgentSidebar } from './components/AgentSidebar';
 import { AgentInspector } from './components/AgentInspector';
 import { SpawnAgentModal } from './components/SpawnAgentModal';
 import { SubAgentsOverviewModal } from './components/SubAgentsOverviewModal';
-import { ConnectExportModal } from './components/ConnectExportModal';
-import { KoyoSoundscape } from './audio/soundscape';
+import { ConnectModal } from './components/ConnectModal';
+import { type ChimeKind, KoyoSoundscape } from './audio/soundscape';
 
-const ROBE_PALETTE = ['#3b5064', '#5c4654', '#3f5f56', '#694e3f', '#4e4866'];
 const LEAVES_ORDER: LeavesDensity[] = ['calm', 'breeze', 'lush'];
-
-interface BridgeAgentPayload {
-  id: string;
-  name?: string;
-  role?: string;
-  parentId?: string | null;
-  status?: AgentStatus;
-  progress?: number;
-  currentTask?: string;
-  buildUrl?: string;
-}
+const DEMO_KEY = 'koyo-demo';
+const NO_USAGE: TokenUsage = { input: 0, output: 0, cacheRead: 0, budget: null };
+const EMPTY_TOWN = placeInTown([], new Map());
 
 export default function App() {
-  const [agents, setAgents] = useState<AgentNode[]>(INITIAL_AGENTS);
-  const [links, setLinks] = useState<NeuralLinkDef[]>(INITIAL_LINKS);
+  const [demo, setDemo] = useState(() => localStorage.getItem(DEMO_KEY) === 'on');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [hoveredAgentId, setHoveredAgentId] = useState<string | null>(null);
   const [neuralView, setNeuralView] = useState(true);
@@ -63,12 +40,6 @@ export default function App() {
   const [focusResetNonce, setFocusResetNonce] = useState(0);
   const [pulseRequest, setPulseRequest] = useState<PulseRequest | null>(null);
 
-  // Real Claude bridge & usage state
-  const [claudeUsage, setClaudeUsage] = useState<ClaudeUsageSnapshot>(DEFAULT_CLAUDE_USAGE);
-  const [bridgeMode, setBridgeMode] = useState<'live' | 'local-demo'>('local-demo');
-  const [lastSync, setLastSync] = useState<string | null>(null);
-  const [syncedAgentCount, setSyncedAgentCount] = useState(0);
-
   // Audio state
   const soundscapeRef = useRef<KoyoSoundscape | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -76,7 +47,6 @@ export default function App() {
   const [muteSfx, setMuteSfx] = useState(false);
 
   const pulseCounterRef = useRef(1);
-  const spawnCounterRef = useRef(0);
 
   const getSoundscape = useCallback(() => {
     if (!soundscapeRef.current) {
@@ -97,124 +67,37 @@ export default function App() {
     setPulseRequest({ id: pulseCounterRef.current, fromId, toId, color });
   }, []);
 
-  // Poll backend bridge status & live Claude agent updates
-  const refreshBridge = useCallback(async () => {
-    try {
-      const [statusRes, agentsRes] = await Promise.all([
-        fetch('/api/bridge/status'),
-        fetch('/api/bridge/agents'),
-      ]);
-      if (statusRes.ok) {
-        const data = (await statusRes.json()) as {
-          connected?: boolean;
-          usage?: ClaudeUsageSnapshot;
-          lastSync?: string | null;
-          syncedAgentCount?: number;
-        };
-        setBridgeMode(data.connected ? 'live' : 'local-demo');
-        if (data.usage) {
-          setClaudeUsage(data.usage);
-        }
-        if (typeof data.lastSync === 'string' || data.lastSync === null) {
-          setLastSync(data.lastSync);
-        }
-        if (typeof data.syncedAgentCount === 'number') {
-          setSyncedAgentCount(data.syncedAgentCount);
-        }
-      }
-      if (agentsRes.ok) {
-        const data = (await agentsRes.json()) as { agents?: BridgeAgentPayload[] };
-        const incoming = Array.isArray(data.agents) ? data.agents : [];
-        if (incoming.length > 0) {
-          const addedLinks: NeuralLinkDef[] = [];
-          setAgents((prev) => {
-            const next = [...prev];
-            for (const item of incoming) {
-              if (!item || typeof item.id !== 'string') continue;
-              const safeUrl = sanitizeBuildUrl(item.buildUrl);
-              const idx = next.findIndex((a) => a.id === item.id);
-              if (idx >= 0) {
-                const existing = next[idx];
-                next[idx] = {
-                  ...existing,
-                  name: item.name?.trim() || existing.name,
-                  role: item.role?.trim() || existing.role,
-                  status: item.status ?? existing.status,
-                  progress:
-                    typeof item.progress === 'number'
-                      ? Math.max(0, Math.min(100, Math.round(item.progress)))
-                      : existing.progress,
-                  currentTask: item.currentTask?.trim() || existing.currentTask,
-                  buildUrl: safeUrl ?? existing.buildUrl,
-                };
-              } else {
-                spawnCounterRef.current += 1;
-                const spot = pickSpawnPosition(next, spawnCounterRef.current);
-                const parentId = item.parentId ?? 'claude-core';
-                next.push({
-                  id: item.id,
-                  name: item.name?.trim() || item.id,
-                  role: item.role?.trim() || 'Connected Claude Sub-Agent',
-                  stationName: spot.stationName,
-                  parentId,
-                  status: item.status ?? 'working',
-                  progress:
-                    typeof item.progress === 'number'
-                      ? Math.max(0, Math.min(100, Math.round(item.progress)))
-                      : 15,
-                  currentTask: item.currentTask?.trim() || 'Synced via local bridge.',
-                  buildUrl: safeUrl ?? undefined,
-                  position: spot.position,
-                  robeColor: ROBE_PALETTE[spawnCounterRef.current % ROBE_PALETTE.length],
-                  facingAngle: spot.facingAngle,
-                  subtasks: [
-                    { id: `${item.id}-s1`, label: 'Connected to KŌYŌ bridge', done: true },
-                    {
-                      id: `${item.id}-s2`,
-                      label: item.currentTask?.trim() || 'Execute assigned task',
-                      done: false,
-                    },
-                  ],
-                  activity: [
-                    {
-                      id: `${item.id}-sync`,
-                      timestamp: formatTimeStamp(),
-                      kind: 'system',
-                      text: 'Synced live from local Claude bridge.',
-                    },
-                  ],
-                });
-                addedLinks.push({
-                  id: `link-${parentId}-${item.id}`,
-                  fromId: parentId,
-                  toId: item.id,
-                  kind: 'hierarchy',
-                  label: 'Synced',
-                });
-              }
-            }
-            return next;
-          });
-          if (addedLinks.length > 0) {
-            setLinks((prev) => {
-              const seen = new Set(prev.map((l) => l.id));
-              return [...prev, ...addedLinks.filter((l) => !seen.has(l.id))];
-            });
-          }
-        }
-      }
-    } catch {
-      // Static preview or bridge offline; keep local sanctuary active
-    }
-  }, []);
+  const playChime = useCallback(
+    (kind: ChimeKind) => getSoundscape().playChime(kind),
+    [getSoundscape],
+  );
 
-  useEffect(() => {
-    void refreshBridge();
-    const id = window.setInterval(() => {
-      void refreshBridge();
-    }, 12000);
-    return () => window.clearInterval(id);
-  }, [refreshBridge]);
+  const handleLiveActivity = useCallback(
+    (agent: LiveAgent) =>
+      firePulse(agent.id, agent.parentId ?? HUB_ID, STATUS_META[agent.status].color),
+    [firePulse],
+  );
+  const live = useLiveAgents({ enabled: !demo, onActivity: handleLiveActivity });
+  const demoTown = useDemoAgents({
+    running: demo && liveSim,
+    firePulse,
+    playChime,
+    onSelect: setSelectedAgentId,
+  });
+
+  const town = demo ? demoTown : live.agents.length ? live : EMPTY_TOWN;
+  const { agents, links } = town;
+  const usage = demo ? DEMO_USAGE : (live.snapshot?.usage ?? NO_USAGE);
+  const problem = demo ? null : (live.error ?? live.snapshot?.warning ?? null);
+
+  const handleToggleDemo = useCallback(() => {
+    setSelectedAgentId(null);
+    setHoveredAgentId(null);
+    setDemo((prev) => {
+      localStorage.setItem(DEMO_KEY, prev ? 'off' : 'on');
+      return !prev;
+    });
+  }, []);
 
   // ESC returns to Overview or closes active modal
   useEffect(() => {
@@ -236,22 +119,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [connectOpen, subAgentsOverviewOpen, spawnOpen, selectedAgentId]);
 
-  // Live simulation interval advancing progress & emitting neural pulses
-  useEffect(() => {
-    if (!liveSim) return;
-    const id = window.setInterval(() => {
-      setAgents((prev) => {
-        const { nextAgents, pulse } = stepSimulation(prev);
-        if (pulse) {
-          firePulse(pulse.fromId, pulse.toId, pulse.color);
-        }
-        return nextAgents;
-      });
-    }, 4500);
-    return () => window.clearInterval(id);
-  }, [liveSim, firePulse]);
+  const counts = useMemo(
+    () => summarizeStatuses(agents.filter((a) => demo || !a.isOrchestrator)),
+    [agents, demo],
+  );
+  const attention = counts.needs_review + counts.blocked;
 
-  const counts = useMemo(() => summarizeStatuses(agents), [agents]);
+  useEffect(() => {
+    document.title = `${attention && !demo ? `(${attention}) ` : ''}KŌYŌ — Agent Neural Sanctuary`;
+  }, [attention, demo]);
 
   const selectedAgent = useMemo(
     () => agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -281,191 +157,18 @@ export default function App() {
   const handleSelectByStatus = useCallback(
     (status: AgentStatus | 'calm') => {
       const match = agents.find((a) =>
-        status === 'calm'
-          ? a.status === 'idle' || a.status === 'completed'
-          : a.status === status,
+        !demo && a.isOrchestrator
+          ? false
+          : status === 'calm'
+            ? a.status === 'idle' || a.status === 'completed'
+            : a.status === status,
       );
       if (match) {
         handleSelectAgent(match.id);
       }
     },
-    [agents, handleSelectAgent],
+    [agents, demo, handleSelectAgent],
   );
-
-  const handleChangeStatus = useCallback(
-    (agentId: string, status: AgentStatus) => {
-      setAgents((prev) =>
-        prev.map((a) => {
-          if (a.id !== agentId) return a;
-          const nextProgress = status === 'completed' ? 100 : a.progress;
-          if (a.parentId) {
-            firePulse(a.id, a.parentId, STATUS_META[status].color);
-          }
-          return {
-            ...a,
-            status,
-            progress: nextProgress,
-            activity: [
-              ...a.activity.slice(-11),
-              {
-                id: `st-${Date.now()}`,
-                timestamp: formatTimeStamp(),
-                kind: 'system',
-                text: `Status updated to ${STATUS_META[status].label}.`,
-              },
-            ],
-          };
-        }),
-      );
-    },
-    [firePulse],
-  );
-
-  const handleToggleSubtask = useCallback((agentId: string, subtaskId: string) => {
-    setAgents((prev) =>
-      prev.map((a) => {
-        if (a.id !== agentId) return a;
-        const subtasks = a.subtasks.map((st) =>
-          st.id === subtaskId ? { ...st, done: !st.done } : st,
-        );
-        const progress = computeProgressFromSubtasks(subtasks);
-        return { ...a, subtasks, progress };
-      }),
-    );
-  }, []);
-
-  const handleApprove = useCallback(
-    (agentId: string) => {
-      getSoundscape().playChime('approve');
-      setAgents((prev) =>
-        prev.map((a) => {
-          if (a.id !== agentId) return a;
-          if (a.parentId) {
-            firePulse(a.id, a.parentId, '#4ade80');
-          }
-          return {
-            ...a,
-            status: 'completed',
-            progress: 100,
-            subtasks: a.subtasks.map((st) => ({ ...st, done: true })),
-            activity: [
-              ...a.activity.slice(-11),
-              {
-                id: `ap-${Date.now()}`,
-                timestamp: formatTimeStamp(),
-                kind: 'user',
-                text: 'Approved and marked completed.',
-              },
-            ],
-          };
-        }),
-      );
-    },
-    [firePulse, getSoundscape],
-  );
-
-  const handleRequestRevision = useCallback(
-    (agentId: string) => {
-      setAgents((prev) =>
-        prev.map((a) => {
-          if (a.id !== agentId) return a;
-          if (a.parentId) {
-            firePulse(a.parentId, a.id, '#f59e0b');
-          }
-          return {
-            ...a,
-            status: 'needs_review',
-            progress: Math.min(a.progress, 82),
-            activity: [
-              ...a.activity.slice(-11),
-              {
-                id: `rev-${Date.now()}`,
-                timestamp: formatTimeStamp(),
-                kind: 'user',
-                text: 'Requested revision pass before completion.',
-              },
-            ],
-          };
-        }),
-      );
-    },
-    [firePulse],
-  );
-
-  const handleTogglePause = useCallback((agentId: string) => {
-    setAgents((prev) =>
-      prev.map((a) => {
-        if (a.id !== agentId) return a;
-        const nextStatus: AgentStatus = a.status === 'idle' ? 'working' : 'idle';
-        return {
-          ...a,
-          status: nextStatus,
-          activity: [
-            ...a.activity.slice(-11),
-            {
-              id: `ps-${Date.now()}`,
-              timestamp: formatTimeStamp(),
-              kind: 'system',
-              text: nextStatus === 'idle' ? 'Paused gently.' : 'Resumed active execution.',
-            },
-          ],
-        };
-      }),
-    );
-  }, []);
-
-  const handlePingParent = useCallback(
-    (agentId: string) => {
-      const target = agents.find((a) => a.id === agentId);
-      if (!target || !target.parentId) return;
-      getSoundscape().playChime('pulse');
-      firePulse(target.id, target.parentId, STATUS_META[target.status].color);
-      setAgents((prev) =>
-        prev.map((a) =>
-          a.id !== agentId
-            ? a
-            : {
-                ...a,
-                activity: [
-                  ...a.activity.slice(-11),
-                  {
-                    id: `pg-${Date.now()}`,
-                    timestamp: formatTimeStamp(),
-                    kind: 'pulse',
-                    text: `Sent neural sync pulse to ${target.parentId}.`,
-                  },
-                ],
-              },
-        ),
-      );
-    },
-    [agents, firePulse, getSoundscape],
-  );
-
-  const handleUpdateBuildUrl = useCallback((agentId: string, url: string) => {
-    const clean = url.trim() ? sanitizeBuildUrl(url.trim()) : null;
-    setAgents((prev) =>
-      prev.map((a) =>
-        a.id !== agentId
-          ? a
-          : {
-              ...a,
-              buildUrl: clean ?? undefined,
-              activity: [
-                ...a.activity.slice(-11),
-                {
-                  id: `url-${Date.now()}`,
-                  timestamp: formatTimeStamp(),
-                  kind: 'system',
-                  text: clean
-                    ? `Updated build link to ${clean}.`
-                    : 'Cleared build preview link.',
-                },
-              ],
-            },
-      ),
-    );
-  }, []);
 
   const handleSuggestEdit = useCallback(
     (agentId: string) => {
@@ -474,174 +177,11 @@ export default function App() {
       const safeUrl = sanitizeBuildUrl(target.buildUrl);
       setSelectedAgentId(agentId);
       setPrefillCommand(
-        safeUrl
-          ? `Edit build at ${safeUrl}: `
-          : `Suggest edits for ${target.name}: `,
+        safeUrl ? `Edit build at ${safeUrl}: ` : `Suggest edits for ${target.name}: `,
       );
       getSoundscape().playChime('select');
     },
     [agents, getSoundscape],
-  );
-
-  const handleSendCommand = useCallback(
-    (agentId: string, command: string) => {
-      getSoundscape().playChime('pulse');
-      const target = agents.find((a) => a.id === agentId);
-      if (!target) return;
-
-      if (target.parentId) {
-        firePulse(target.parentId, target.id, '#2dd4bf');
-      }
-
-      const userEntryId = `u-${Date.now()}`;
-      setAgents((prev) =>
-        prev.map((a) => {
-          if (a.id !== agentId) return a;
-          const bumped = Math.min(100, a.progress + 6);
-          return {
-            ...a,
-            status: a.status === 'completed' ? 'working' : a.status,
-            progress: bumped,
-            currentTask: command,
-            activity: [
-              ...a.activity.slice(-10),
-              {
-                id: userEntryId,
-                timestamp: formatTimeStamp(),
-                kind: 'user',
-                text: command,
-              },
-            ],
-          };
-        }),
-      );
-
-      void (async () => {
-        try {
-          const res = await fetch('/api/claude/message', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              agentId: target.id,
-              agentName: target.name,
-              role: target.role,
-              buildUrl: target.buildUrl,
-              message: command,
-            }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as {
-              reply?: string;
-              simulated?: boolean;
-              usage?: ClaudeUsageSnapshot;
-            };
-            if (data.usage) {
-              setClaudeUsage(data.usage);
-            }
-            if (typeof data.simulated === 'boolean') {
-              setBridgeMode(data.simulated ? 'local-demo' : 'live');
-            }
-            const replyText =
-              data.reply && data.reply.trim()
-                ? data.reply.trim()
-                : generateSimulatedReply(target, command);
-            setAgents((prev) =>
-              prev.map((a) =>
-                a.id !== agentId
-                  ? a
-                  : {
-                      ...a,
-                      activity: [
-                        ...a.activity.slice(-10),
-                        {
-                          id: `r-${Date.now()}`,
-                          timestamp: formatTimeStamp(),
-                          kind: 'agent',
-                          text: replyText,
-                        },
-                      ],
-                    },
-              ),
-            );
-            return;
-          }
-        } catch {
-          // Fall back cleanly to simulated local reply when server route is unavailable
-        }
-
-        const fallbackReply = generateSimulatedReply(target, command);
-        setAgents((prev) =>
-          prev.map((a) =>
-            a.id !== agentId
-              ? a
-              : {
-                  ...a,
-                  activity: [
-                    ...a.activity.slice(-10),
-                    {
-                      id: `r-${Date.now()}`,
-                      timestamp: formatTimeStamp(),
-                      kind: 'agent',
-                      text: fallbackReply,
-                    },
-                  ],
-                },
-          ),
-        );
-      })();
-    },
-    [agents, firePulse, getSoundscape],
-  );
-
-  const handleSpawnAgent = useCallback(
-    (input: SpawnAgentInput) => {
-      spawnCounterRef.current += 1;
-      const id = `${slugifyAgentId(input.name)}-${spawnCounterRef.current}`;
-      const spot = pickSpawnPosition(agents, spawnCounterRef.current);
-      const safeUrl = sanitizeBuildUrl(input.buildUrl);
-      const newAgent: AgentNode = {
-        id,
-        name: input.name.trim(),
-        role: input.role.trim(),
-        stationName: spot.stationName,
-        parentId: input.parentId,
-        status: 'working',
-        progress: 12,
-        currentTask: input.initialTask.trim(),
-        buildUrl: safeUrl ?? undefined,
-        position: spot.position,
-        robeColor: ROBE_PALETTE[spawnCounterRef.current % ROBE_PALETTE.length],
-        facingAngle: spot.facingAngle,
-        subtasks: [
-          { id: `${id}-s1`, label: 'Initialize workspace context', done: true },
-          { id: `${id}-s2`, label: input.initialTask.trim(), done: false },
-          { id: `${id}-s3`, label: 'Report verified summary to parent', done: false },
-        ],
-        activity: [
-          {
-            id: `${id}-a1`,
-            timestamp: formatTimeStamp(),
-            kind: 'system',
-            text: `Spawned at ${spot.stationName} and linked to ${input.parentId}.`,
-          },
-        ],
-      };
-      const newLink: NeuralLinkDef = {
-        id: `link-${input.parentId}-${id}`,
-        fromId: input.parentId,
-        toId: id,
-        kind: 'hierarchy',
-        label: 'Delegated',
-      };
-      setAgents((prev) => [...prev, newAgent]);
-      setLinks((prev) => [...prev, newLink]);
-      getSoundscape().playChime('spawn');
-      window.setTimeout(() => {
-        setSelectedAgentId(id);
-        firePulse(input.parentId, id, '#2dd4bf');
-      }, 60);
-    },
-    [agents, firePulse, getSoundscape],
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -678,7 +218,7 @@ export default function App() {
       <SanctuaryCanvas
         agents={agents}
         links={links}
-        claudeUsage={claudeUsage}
+        usage={usage}
         selectedAgentId={selectedAgentId}
         hoveredAgentId={hoveredAgentId}
         neuralView={neuralView}
@@ -694,12 +234,13 @@ export default function App() {
         counts={counts}
         neuralView={neuralView}
         leavesDensity={leavesDensity}
+        demo={demo}
+        problem={Boolean(problem)}
         liveSim={liveSim}
         isPlaying={isPlaying}
         volume={volume}
         muteSfx={muteSfx}
         hasSelectedAgent={Boolean(selectedAgentId)}
-        bridgeConnected={bridgeMode === 'live'}
         onSelectByStatus={handleSelectByStatus}
         onOverview={handleOverview}
         onOpenSubAgents={() => setSubAgentsOverviewOpen(true)}
@@ -715,6 +256,9 @@ export default function App() {
       {/* Collapsible Left Queue Sidebar */}
       <AgentSidebar
         agents={agents}
+        demo={demo}
+        problem={problem}
+        hidden={demo ? 0 : (live.snapshot?.hidden ?? 0)}
         selectedAgentId={selectedAgentId}
         isOpen={sidebarOpen}
         onToggleOpen={() => setSidebarOpen((o) => !o)}
@@ -727,19 +271,20 @@ export default function App() {
       {/* Contextual Right Agent Inspector */}
       <AgentInspector
         agent={selectedAgent}
+        demo={demo}
         parentName={parentAgentName}
-        claudeUsage={claudeUsage}
+        usage={usage}
         prefillCommand={prefillCommand}
         onClearPrefill={() => setPrefillCommand(null)}
         onClose={handleOverview}
-        onChangeStatus={handleChangeStatus}
-        onToggleSubtask={handleToggleSubtask}
-        onApprove={handleApprove}
-        onRequestRevision={handleRequestRevision}
-        onTogglePause={handleTogglePause}
-        onPingParent={handlePingParent}
-        onUpdateBuildUrl={handleUpdateBuildUrl}
-        onSendCommand={handleSendCommand}
+        onChangeStatus={demoTown.handleChangeStatus}
+        onToggleSubtask={demoTown.handleToggleSubtask}
+        onApprove={demoTown.handleApprove}
+        onRequestRevision={demoTown.handleRequestRevision}
+        onTogglePause={demoTown.handleTogglePause}
+        onPingParent={demoTown.handlePingParent}
+        onUpdateBuildUrl={demoTown.handleUpdateBuildUrl}
+        onSendCommand={demoTown.handleSendCommand}
       />
 
       {/* Quiet bottom navigation hint */}
@@ -758,31 +303,31 @@ export default function App() {
         isOpen={spawnOpen}
         existingAgents={agents}
         onClose={() => setSpawnOpen(false)}
-        onSpawn={handleSpawnAgent}
+        onSpawn={demoTown.handleSpawnAgent}
       />
 
       {/* Clean Full Sub-Agents Overview Modal */}
       <SubAgentsOverviewModal
         isOpen={subAgentsOverviewOpen}
+        demo={demo}
         agents={agents}
-        claudeUsage={claudeUsage}
+        usage={usage}
         onClose={() => setSubAgentsOverviewOpen(false)}
         onFocusAgent={handleSelectAgent}
         onSuggestEdit={handleSuggestEdit}
-        onApprove={handleApprove}
-        onTogglePause={handleTogglePause}
+        onApprove={demoTown.handleApprove}
+        onTogglePause={demoTown.handleTogglePause}
         onOpenSpawnModal={() => setSpawnOpen(true)}
       />
 
-      {/* Connect Claude & Export Source Modal */}
-      <ConnectExportModal
+      <ConnectModal
         isOpen={connectOpen}
-        claudeUsage={claudeUsage}
-        bridgeMode={bridgeMode}
-        lastSync={lastSync}
-        syncedAgentCount={syncedAgentCount}
+        demo={demo}
+        snapshot={live.snapshot}
+        problem={problem}
         onClose={() => setConnectOpen(false)}
-        onRefreshBridge={() => void refreshBridge()}
+        onRefresh={() => void live.refresh()}
+        onToggleDemo={handleToggleDemo}
       />
     </main>
   );

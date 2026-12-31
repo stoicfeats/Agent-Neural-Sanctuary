@@ -23,6 +23,8 @@ const BASS_PROGRESSION = [
   130.81, // C3
 ];
 
+export type ChimeKind = 'select' | 'approve' | 'pulse' | 'spawn';
+
 export class KoyoSoundscape {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -256,7 +258,7 @@ export class KoyoSoundscape {
   /**
    * Subtle wooden wind-chime / bamboo clack when selecting an agent or acting.
    */
-  public playChime(kind: 'select' | 'approve' | 'pulse' | 'spawn' = 'select'): void {
+  public playChime(kind: ChimeKind = 'select'): void {
     if (this.muteSfx) return;
     if (!this.ctx) {
       // Only create AudioContext on direct user gesture
