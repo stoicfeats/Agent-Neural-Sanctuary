@@ -6,7 +6,7 @@ Each villager is a real Claude Code session on your computer. The ones waiting f
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 20.19 or newer and [Claude Code](https://code.claude.com/docs/en/overview).
+You need [Node.js](https://nodejs.org) 20.19 or newer and a recent [Claude Code](https://code.claude.com/docs/en/overview). It works with version 2.1.358, and 2.1.92 is too old. If the page says it could not list sessions, run `claude update`.
 
 ```bash
 git clone https://github.com/stoicfeats/Agent-Neural-Sanctuary.git
