@@ -9,18 +9,21 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import type { AgentNode, AgentQueueFilter, ClaudeUsageSnapshot } from '../types/agent';
+import type { AgentNode, AgentQueueFilter, TokenUsage } from '../types/agent';
+import { CopyCommand } from './CopyCommand';
 import {
   filterAgentsByQueueTab,
   formatTokenCount,
   sanitizeBuildUrl,
   STATUS_META,
+  timeAgo,
 } from '../utils/agentLogic';
 
 interface SubAgentsOverviewModalProps {
   isOpen: boolean;
   agents: AgentNode[];
-  claudeUsage: ClaudeUsageSnapshot;
+  usage: TokenUsage;
+  demo: boolean;
   onClose: () => void;
   onFocusAgent: (id: string) => void;
   onSuggestEdit: (id: string) => void;
@@ -32,14 +35,15 @@ interface SubAgentsOverviewModalProps {
 const FILTER_TABS: Array<{ id: AgentQueueFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'running', label: 'Running' },
-  { id: 'waiting', label: 'Waiting' },
+  { id: 'waiting', label: 'Needs you' },
   { id: 'done', label: 'Idle / Done' },
 ];
 
 export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
   isOpen,
-  agents,
-  claudeUsage,
+  agents: allAgents,
+  usage,
+  demo,
   onClose,
   onFocusAgent,
   onSuggestEdit,
@@ -48,6 +52,7 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
   onOpenSpawnModal,
 }) => {
   const [tab, setTab] = useState<AgentQueueFilter>('all');
+  const agents = demo ? allAgents : allAgents.filter((a) => !a.isOrchestrator);
 
   if (!isOpen) return null;
 
@@ -76,28 +81,30 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
               id="subagents-overview-title"
               className="font-display text-xl font-semibold text-[#f7efe6]"
             >
-              Sub-Agents Overview
+              All agents
             </h2>
             <p className="text-xs text-[#afa59b]">
-              {runningCount} running · {waitingCount} waiting · {doneCount} idle/done ·{' '}
-              Claude quota left:{' '}
+              {runningCount} running · {waitingCount} need you · {doneCount} idle/done · tokens
+              today:{' '}
               <span className="font-mono tabular-nums text-[#86efac]">
-                {claudeUsage.remainingPct}% ({formatTokenCount(claudeUsage.remainingTokens)} tokens)
+                {formatTokenCount(usage.input + usage.output)}
               </span>
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenSpawnModal();
-              }}
-              className="flex items-center gap-1.5 rounded-xl bg-[#f5b78d] px-3 py-1.5 text-xs font-semibold text-[#1a1621] hover:bg-[#ffcca6] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Spawn Sub-Agent</span>
-            </button>
+            {demo && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSpawnModal();
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#f5b78d] px-3 py-1.5 text-xs font-semibold text-[#1a1621] hover:bg-[#ffcca6] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Spawn Sub-Agent</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -126,9 +133,7 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
                 }`}
               >
                 <span>{item.label}</span>
-                <span className="font-mono text-[10px] tabular-nums opacity-75">
-                  {count}
-                </span>
+                <span className="font-mono text-[10px] tabular-nums opacity-75">{count}</span>
               </button>
             );
           })}
@@ -148,7 +153,11 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
               return (
                 <div
                   key={agent.id}
-                  className="grid grid-cols-1 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_auto] items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 hover:border-white/16 transition-colors"
+                  className={`grid grid-cols-1 items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 hover:border-white/16 transition-colors ${
+                    demo
+                      ? 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_auto]'
+                      : 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_176px]'
+                  }`}
                 >
                   {/* Name, Role, Status */}
                   <div className="min-w-0">
@@ -166,26 +175,31 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-[#a99f95] truncate">
-                      {agent.role} · {agent.stationName}
+                      {agent.role}
+                      {agent.updatedAt
+                        ? ` · ${timeAgo(agent.updatedAt)}`
+                        : ` · ${agent.stationName}`}
                     </p>
                   </div>
 
                   {/* Task & Progress */}
                   <div className="min-w-0">
                     <p className="text-xs text-[#e2dad1] truncate mb-1.5">
-                      {agent.currentTask}
+                      {agent.attention ?? agent.latest ?? agent.currentTask}
                     </p>
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${agent.progress}%`, backgroundColor: meta.color }}
-                        />
+                    {agent.progress !== null && (
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${agent.progress}%`, backgroundColor: meta.color }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-[#cfc5ba] w-9 text-right">
+                          {agent.progress}%
+                        </span>
                       </div>
-                      <span className="font-mono text-[11px] tabular-nums text-[#cfc5ba] w-9 text-right">
-                        {agent.progress}%
-                      </span>
-                    </div>
+                    )}
                   </div>
 
                   {/* Direct Actions & One-Click Build Link */}
@@ -202,41 +216,52 @@ export const SubAgentsOverviewModal: React.FC<SubAgentsOverviewModalProps> = ({
                         <span>Open Build</span>
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onSuggestEdit(agent.id);
-                      }}
-                      className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-[#e7dfd6] hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <MessageSquarePlus className="w-3 h-3 text-[#f5b78d]" aria-hidden="true" />
-                      <span>Suggest Edit</span>
-                    </button>
-                    {agent.status !== 'completed' ? (
-                      <button
-                        type="button"
-                        onClick={() => onApprove(agent.id)}
-                        aria-label={`Approve ${agent.name}`}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#4ade80]/25 bg-[#4ade80]/12 text-[#86efac] hover:bg-[#4ade80]/24 transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className="hidden md:inline-block h-7 w-7 shrink-0" aria-hidden="true" />
+                    {agent.command && <CopyCommand command={agent.command} />}
+                    {demo && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onSuggestEdit(agent.id);
+                          }}
+                          className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-[#e7dfd6] hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <MessageSquarePlus
+                            className="w-3 h-3 text-[#f5b78d]"
+                            aria-hidden="true"
+                          />
+                          <span>Suggest Edit</span>
+                        </button>
+                        {agent.status !== 'completed' ? (
+                          <button
+                            type="button"
+                            onClick={() => onApprove(agent.id)}
+                            aria-label={`Approve ${agent.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#4ade80]/25 bg-[#4ade80]/12 text-[#86efac] hover:bg-[#4ade80]/24 transition-colors cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span
+                            className="hidden md:inline-block h-7 w-7 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onTogglePause(agent.id)}
+                          aria-label={isPaused ? `Resume ${agent.name}` : `Pause ${agent.name}`}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-[#cfc5ba] hover:bg-white/10 transition-colors cursor-pointer"
+                        >
+                          {isPaused ? (
+                            <PlayCircle className="w-3.5 h-3.5 text-[#2dd4bf]" aria-hidden="true" />
+                          ) : (
+                            <PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onTogglePause(agent.id)}
-                      aria-label={isPaused ? `Resume ${agent.name}` : `Pause ${agent.name}`}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-[#cfc5ba] hover:bg-white/10 transition-colors cursor-pointer"
-                    >
-                      {isPaused ? (
-                        <PlayCircle className="w-3.5 h-3.5 text-[#2dd4bf]" aria-hidden="true" />
-                      ) : (
-                        <PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </button>
                     <button
                       type="button"
                       onClick={() => {

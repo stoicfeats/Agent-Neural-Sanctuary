@@ -99,9 +99,7 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
               placeholder="e.g. design-critic"
               className="w-full rounded-xl border border-white/14 bg-black/35 px-3 py-2 text-xs text-[#f5efe8] placeholder:text-[#867c72] focus:outline-none focus:border-[#f5b78d]"
             />
-            {errors.name && (
-              <p className="mt-1 text-[11px] text-[#f87171]">{errors.name}</p>
-            )}
+            {errors.name && <p className="mt-1 text-[11px] text-[#f87171]">{errors.name}</p>}
           </div>
 
           <div>
@@ -119,9 +117,7 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
               placeholder="e.g. Interface & Clarity Review"
               className="w-full rounded-xl border border-white/14 bg-black/35 px-3 py-2 text-xs text-[#f5efe8] placeholder:text-[#867c72] focus:outline-none focus:border-[#f5b78d]"
             />
-            {errors.role && (
-              <p className="mt-1 text-[11px] text-[#f87171]">{errors.role}</p>
-            )}
+            {errors.role && <p className="mt-1 text-[11px] text-[#f87171]">{errors.role}</p>}
           </div>
 
           <div>
@@ -155,8 +151,7 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
               value={initialTask}
               onChange={(e) => {
                 setInitialTask(e.target.value);
-                if (errors.initialTask)
-                  setErrors((prev) => ({ ...prev, initialTask: undefined }));
+                if (errors.initialTask) setErrors((prev) => ({ ...prev, initialTask: undefined }));
               }}
               placeholder="Describe the first objective for this agent..."
               className="w-full rounded-xl border border-white/14 bg-black/35 px-3 py-2 text-xs text-[#f5efe8] placeholder:text-[#867c72] focus:outline-none focus:border-[#f5b78d] resize-none"
@@ -167,8 +162,12 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="spawn-build-url" className="block text-xs font-medium text-[#dfd6cc] mb-1">
-              Build / Local Preview URL <span className="text-[#948a80] font-normal">(optional)</span>
+            <label
+              htmlFor="spawn-build-url"
+              className="block text-xs font-medium text-[#dfd6cc] mb-1"
+            >
+              Build / Local Preview URL{' '}
+              <span className="text-[#948a80] font-normal">(optional)</span>
             </label>
             <input
               id="spawn-build-url"
@@ -176,8 +175,7 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
               value={buildUrl}
               onChange={(e) => {
                 setBuildUrl(e.target.value);
-                if (errors.buildUrl)
-                  setErrors((prev) => ({ ...prev, buildUrl: undefined }));
+                if (errors.buildUrl) setErrors((prev) => ({ ...prev, buildUrl: undefined }));
               }}
               placeholder="e.g. http://localhost:5173"
               className="w-full rounded-xl border border-white/14 bg-black/35 px-3 py-2 text-xs text-[#f5efe8] placeholder:text-[#867c72] focus:outline-none focus:border-[#f5b78d]"

@@ -7,6 +7,7 @@ import type {
   SpawnValidationResult,
   StatusMeta,
   Subtask,
+  TokenUsage,
 } from '../types/agent';
 
 export const STATUS_META: Record<AgentStatus, StatusMeta> = {
@@ -21,8 +22,8 @@ export const STATUS_META: Record<AgentStatus, StatusMeta> = {
   },
   needs_review: {
     id: 'needs_review',
-    label: 'Needs Review',
-    shortLabel: 'Review',
+    label: 'Needs you',
+    shortLabel: 'Needs you',
     color: '#f59e0b',
     textColor: 'text-amber-300',
     ringBg: 'rgba(245, 158, 11, 0.18)',
@@ -56,6 +57,8 @@ export const STATUS_META: Record<AgentStatus, StatusMeta> = {
     description: 'All subtasks finished and approved.',
   },
 };
+
+export const ROBE_PALETTE = ['#3b5064', '#5c4654', '#3f5f56', '#694e3f', '#4e4866'];
 
 export const STATUS_PRIORITY_ORDER: AgentStatus[] = [
   'needs_review',
@@ -140,26 +143,42 @@ export function formatTokenCount(tokens: number): string {
   return String(Math.max(0, Math.round(tokens)));
 }
 
-export function filterAgentsByQueueTab(
-  agents: AgentNode[],
-  filter: AgentQueueFilter,
-): AgentNode[] {
+export function summarizeUsage(usage: TokenUsage): {
+  used: number;
+  left: number | null;
+  leftPct: number | null;
+  color: string;
+} {
+  const used = usage.input + usage.output;
+  if (!usage.budget) return { used, left: null, leftPct: null, color: '#86efac' };
+  const left = Math.max(0, usage.budget - used);
+  const leftPct = Math.round((left / usage.budget) * 100);
+  const color = leftPct <= 20 ? '#ef4444' : leftPct <= 45 ? '#f59e0b' : '#4ade80';
+  return { used, left, leftPct, color };
+}
+
+export function timeAgo(iso: string | undefined, now: number = Date.now()): string {
+  const then = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(then)) return '';
+  const minutes = Math.max(0, Math.floor((now - then) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / 1440)}d ago`;
+}
+
+export function filterAgentsByQueueTab(agents: AgentNode[], filter: AgentQueueFilter): AgentNode[] {
   if (filter === 'all') return agents;
   if (filter === 'running') {
     return agents.filter((a) => a.status === 'working');
   }
   if (filter === 'waiting') {
-    return agents.filter(
-      (a) => a.status === 'needs_review' || a.status === 'blocked',
-    );
+    return agents.filter((a) => a.status === 'needs_review' || a.status === 'blocked');
   }
   return agents.filter((a) => a.status === 'idle' || a.status === 'completed');
 }
 
-export function getConnectedAgentIds(
-  agentId: string | null,
-  links: NeuralLinkDef[],
-): Set<string> {
+export function getConnectedAgentIds(agentId: string | null, links: NeuralLinkDef[]): Set<string> {
   const connected = new Set<string>();
   if (!agentId) return connected;
   connected.add(agentId);
@@ -190,11 +209,7 @@ export function validateSpawnInput(
     errors.name = 'Agent name is required.';
   } else if (trimmedName.length < 2) {
     errors.name = 'Use at least 2 characters.';
-  } else if (
-    existingAgents.some(
-      (a) => a.name.toLowerCase() === trimmedName.toLowerCase(),
-    )
-  ) {
+  } else if (existingAgents.some((a) => a.name.toLowerCase() === trimmedName.toLowerCase())) {
     errors.name = 'An agent with this name already exists.';
   }
 
@@ -251,7 +266,7 @@ export function pickSpawnPosition(
       };
     }
   }
-  const angle = ((indexSeed * 1.17) % (Math.PI * 2));
+  const angle = (indexSeed * 1.17) % (Math.PI * 2);
   const radius = 13.5 + (indexSeed % 3) * 1.8;
   const x = Math.cos(angle) * radius;
   const z = Math.sin(angle) * radius;
@@ -299,7 +314,7 @@ export function stepSimulation(
   const pickIdx = workingIndices[Math.floor(randomFn() * workingIndices.length)];
   const target = agents[pickIdx];
   const bump = 4 + Math.floor(randomFn() * 7);
-  const nextProgress = Math.min(100, target.progress + bump);
+  const nextProgress = Math.min(100, (target.progress ?? 0) + bump);
   let nextStatus: AgentStatus = target.status;
   let logText = `Advanced active work to ${nextProgress}%.`;
 

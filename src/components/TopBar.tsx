@@ -2,12 +2,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Activity,
   Compass,
-  Download,
   LayoutGrid,
   Leaf,
   Network,
   Pause,
   Play,
+  Plug,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -22,12 +22,13 @@ interface TopBarProps {
   };
   neuralView: boolean;
   leavesDensity: LeavesDensity;
+  demo: boolean;
+  problem: boolean;
   liveSim: boolean;
   isPlaying: boolean;
   volume: number;
   muteSfx: boolean;
   hasSelectedAgent: boolean;
-  bridgeConnected: boolean;
   onSelectByStatus: (status: AgentStatus | 'calm') => void;
   onOverview: () => void;
   onOpenSubAgents: () => void;
@@ -50,12 +51,13 @@ export const TopBar: React.FC<TopBarProps> = ({
   counts,
   neuralView,
   leavesDensity,
+  demo,
+  problem,
   liveSim,
   isPlaying,
   volume,
   muteSfx,
   hasSelectedAgent,
-  bridgeConnected,
   onSelectByStatus,
   onOverview,
   onOpenSubAgents,
@@ -119,11 +121,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => onSelectByStatus('needs_review')}
           className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#e9e2da] hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
-          aria-label={`Jump to agents needing review (${counts.needs_review})`}
+          aria-label={`Jump to agents that need you (${counts.needs_review})`}
         >
           <span className="w-2 h-2 rounded-full bg-[#f59e0b]" aria-hidden="true" />
           <span className="font-mono tabular-nums">{counts.needs_review}</span>
-          <span className="text-[#c5bbb0]">Needs Review</span>
+          <span className="text-[#c5bbb0]">Needs you</span>
         </button>
 
         <button
@@ -168,27 +170,25 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenSubAgents}
-          aria-label="Open sub-agents overview"
+          aria-label="Open the list of all agents"
           className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#dfd6cc] hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
         >
           <LayoutGrid className="w-3.5 h-3.5 text-[#f5b78d]" aria-hidden="true" />
-          <span className="hidden md:inline">Sub-Agents</span>
+          <span className="hidden md:inline">All agents</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenConnect}
-          aria-label="Connect Claude and download source code"
+          aria-label="Data source and demo mode"
           className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-            bridgeConnected
+            !demo && !problem
               ? 'bg-[#4ade80]/15 text-[#bbf7d0] hover:bg-[#4ade80]/25'
-              : 'text-[#dfd6cc] hover:bg-white/10'
+              : 'bg-[#f59e0b]/18 text-[#fde68a] hover:bg-[#f59e0b]/28'
           }`}
         >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden lg:inline">
-            {bridgeConnected ? 'Live · Export' : 'Connect / Export'}
-          </span>
+          <Plug className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{demo ? 'Demo' : problem ? 'Check connection' : 'Live'}</span>
         </button>
 
         <button
@@ -213,23 +213,27 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#dfd6cc] hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
         >
           <Leaf className="w-3.5 h-3.5 text-[#ffb7c5]" aria-hidden="true" />
-          <span className="hidden md:inline">{LEAVES_LABELS[leavesDensity]}</span>
+          <span className="hidden xl:inline">{LEAVES_LABELS[leavesDensity]}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleLiveSim}
-          aria-pressed={liveSim}
-          aria-label={liveSim ? 'Pause live activity simulation' : 'Start live activity simulation'}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-            liveSim
-              ? 'bg-[#f59e0b]/18 text-[#fde68a]'
-              : 'text-[#b8afa6] hover:bg-white/10 hover:text-[#f0e8df]'
-          }`}
-        >
-          <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden xl:inline">Live Sim</span>
-        </button>
+        {demo && (
+          <button
+            type="button"
+            onClick={onToggleLiveSim}
+            aria-pressed={liveSim}
+            aria-label={
+              liveSim ? 'Pause live activity simulation' : 'Start live activity simulation'
+            }
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              liveSim
+                ? 'bg-[#f59e0b]/18 text-[#fde68a]'
+                : 'text-[#b8afa6] hover:bg-white/10 hover:text-[#f0e8df]'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden 2xl:inline">Live Sim</span>
+          </button>
+        )}
 
         <span className="h-4 w-px bg-white/12 mx-0.5" aria-hidden="true" />
 
@@ -241,9 +245,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-expanded={audioOpen}
             aria-label="Audio settings"
             className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              isPlaying
-                ? 'bg-[#f5b78d]/20 text-[#ffd8bc]'
-                : 'text-[#dfd6cc] hover:bg-white/10'
+              isPlaying ? 'bg-[#f5b78d]/20 text-[#ffd8bc]' : 'text-[#dfd6cc] hover:bg-white/10'
             }`}
           >
             {isPlaying ? (
@@ -258,12 +260,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             <div className="koyo-panel koyo-enter absolute right-0 top-full mt-2 w-60 rounded-xl p-3.5 z-30">
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <div className="text-xs font-semibold text-[#f5efe8]">
-                    Ambient Soundscape
-                  </div>
-                  <div className="text-[11px] text-[#aea49a]">
-                    Slow Japanese Lofi
-                  </div>
+                  <div className="text-xs font-semibold text-[#f5efe8]">Ambient Soundscape</div>
+                  <div className="text-[11px] text-[#aea49a]">Slow Japanese Lofi</div>
                 </div>
                 <button
                   type="button"
