@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #1e1c28;
+    color: #f4efe8;
+  }
+}
+
+.koyo-panel {
+  background: rgba(14, 17, 26, 0.78);
+  border: 1px solid rgba(255, 240, 224, 0.11);
+  box-shadow: 0 12px 32px rgba(8, 10, 18, 0.38);
+}
+
+html:not([data-software-gl="true"]) .koyo-panel {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.koyo-badge {
+  background: rgba(14, 17, 26, 0.82);
+  border: 1px solid rgba(255, 240, 224, 0.14);
+  box-shadow: 0 4px 14px rgba(8, 10, 18, 0.35);
+}
+
+/* Custom thin scrollbars inside drawers */
+.koyo-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.koyo-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.koyo-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 240, 224, 0.16);
+  border-radius: 9999px;
+}
+
+.koyo-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 240, 224, 0.28);
+}
+
+/* Clean custom range slider for audio volume */
+input[type="range"].koyo-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 240, 224, 0.2);
+  outline: none;
+}
+
+input[type="range"].koyo-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #f5b78d;
+  border: 1px solid rgba(20, 18, 28, 0.6);
+  cursor: pointer;
+}
+
+input[type="range"].koyo-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #f5b78d;
+  border: 1px solid rgba(20, 18, 28, 0.6);
+  cursor: pointer;
+}
+
+@keyframes koyo-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.koyo-enter {
+  animation: koyo-fade-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KŌYŌ — Agent Neural Sanctuary",
+  "description": "An interactive 3D Japanese town diorama where you observe, manage, and interact with your Claude agents and sub-agents in real time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
